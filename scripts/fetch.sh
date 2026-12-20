@@ -61,7 +61,7 @@ done < "$MANIFEST"
 
 # ---------------------------------------------------------------------------------------
 say "2. toolchain (the drop's own compiler: clang 14.0.7, build 8508608)"
-TC=$ROOT/../toolchains
+TC=$REPO/toolchains
 mkdir -p "$TC"
 if [ ! -x "$TC/clang-r450784e/bin/clang" ]; then
     curl -sSfL -o "$TC/clang.tar.gz" \
