@@ -9,8 +9,8 @@
 set -euo pipefail
 
 HERE=$(cd "$(dirname "$0")" && pwd)
-ROOT=${1:-$HERE/src}
-MANIFEST=$HERE/manifest/components.tsv
+REPO=$(cd "$HERE/.." && pwd)
+MANIFEST=$REPO/manifest/components.tsv
 
 mkdir -p "$ROOT"
 cd "$ROOT"
