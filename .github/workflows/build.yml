@@ -1,1 +1,124 @@
+name: Build creek kernel
 
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/build.yml"
+      - "manifest/**"
+      - "patches/**"
+      - "scripts/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: creek-kernel-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+
+    env:
+      WORKSPACE: ${{ github.workspace }}
+      REBUILD_DIR: ${{ github.workspace }}/rebuild
+      OUT_DIR: ${{ github.workspace }}/out
+      BUILD_JOBS: "4"
+
+    steps:
+      - name: Checkout build repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            bc \
+            binutils-aarch64-linux-gnu \
+            bison \
+            build-essential \
+            cpio \
+            curl \
+            flex \
+            git \
+            kmod \
+            libelf-dev \
+            libncurses-dev \
+            libssl-dev \
+            lz4 \
+            pahole \
+            perl \
+            python3 \
+            python-is-python3 \
+            rsync \
+            unzip \
+            zip \
+            zlib1g-dev
+
+      - name: Validate repository inputs
+        run: |
+          set -euo pipefail
+          test -f manifest/components.tsv
+          test -f patches/kernel/ack-5.15.227-to-creek.patch.gz
+          test -x scripts/patch.sh || chmod +x scripts/patch.sh
+          test -x scripts/fetch.sh || chmod +x scripts/fetch.sh
+          test -x scripts/build.sh || chmod +x scripts/build.sh
+          test -x scripts/package.sh || chmod +x scripts/package.sh
+          echo "Manifest and kernel delta are present."
+
+      - name: Reconstruct ACK 5.15.227 creek source
+        run: |
+          set -euo pipefail
+          ./scripts/patch.sh "$REBUILD_DIR"
+
+      - name: Fetch pinned device and vendor components plus Clang
+        run: |
+          set -euo pipefail
+          ./scripts/fetch.sh "$REBUILD_DIR"
+          test -x toolchains/clang-r450784e/bin/clang
+          toolchains/clang-r450784e/bin/clang --version
+
+      - name: Build kernel Image and modules
+        run: |
+          set -euo pipefail
+          mkdir -p "$OUT_DIR"
+          ./scripts/build.sh "$REBUILD_DIR/micode" "$OUT_DIR" "$BUILD_JOBS"
+
+      - name: Package AnyKernel3 ZIP
+        run: |
+          set -euo pipefail
+          ./scripts/package.sh "$OUT_DIR" "$OUT_DIR/creek-AnyKernel3.zip"
+
+      - name: Print build checksums
+        if: always()
+        run: |
+          set -euo pipefail
+          if [ -f "$OUT_DIR/arch/arm64/boot/Image" ]; then
+            sha256sum "$OUT_DIR/arch/arm64/boot/Image"
+          fi
+          if [ -f "$OUT_DIR/creek-AnyKernel3.zip" ]; then
+            sha256sum "$OUT_DIR/creek-AnyKernel3.zip"
+          fi
+
+      - name: Upload kernel artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: creek-kernel-${{ github.run_number }}
+          if-no-files-found: warn
+          retention-days: 14
+          path: |
+            out/arch/arm64/boot/Image
+            out/arch/arm64/boot/Image.gz
+            out/**/*.ko
+            out/.config
+            out/System.map
+            out/modules.order
+            out/modules.builtin
+            out/creek-AnyKernel3.zip
